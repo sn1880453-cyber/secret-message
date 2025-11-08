@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>رسالة سرّية 💌</title>
+  <style>
+    body {
+      font-family: 'Cairo', sans-serif;
+      background: linear-gradient(135deg, #ffdde1, #ee9ca7);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100vh;
+      margin: 0;
+      color: #333;
+    }
+    h1 {
+      font-size: 28px;
+      margin-bottom: 20px;
+      text-align: center;
+    }
+    textarea, input {
+      width: 280px;
+      padding: 10px;
+      margin: 10px 0;
+      border: none;
+      border-radius: 8px;
+      font-size: 16px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.1);
+      outline: none;
+    }
+    button {
+      background: #ff7eb3;
+      color: white;
+      border: none;
+      padding: 10px 20px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 16px;
+      margin-top: 10px;
+    }
+    button:hover {
+      background: #ff5e99;
+    }
+    .card {
+      background: white;
+      padding: 20px;
+      border-radius: 15px;
+      box-shadow: 0 5px 20px rgba(0,0,0,0.1);
+      text-align: center;
+      width: 320px;
+    }
+    .hidden {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="card" id="create">
+    <h1>✨ اكتب رسالة سرّية ✨</h1>
+    <textarea id="message" rows="4" placeholder="اكتب رسالتك هنا..."></textarea>
+    <input type="password" id="password" placeholder="كلمة السر" />
+    <button onclick="createLink()">إنشاء رابط 💌</button>
+    <p id="link" style="word-wrap: break-word;"></p>
+  </div>
+
+  <div class="card hidden" id="unlock">
+    <h1>🔒 أدخل كلمة السر لعرض الرسالة</h1>
+    <input type="password" id="unlockPass" placeholder="كلمة السر" />
+    <button onclick="unlockMessage()">عرض الرسالة 🔓</button>
+    <p id="decrypted"></p>
+  </div>
+
+  <script>
+    const createDiv = document.getElementById('create');
+    const unlockDiv = document.getElementById('unlock');
+    const linkP = document.getElementById('link');
+    const decryptedP = document.getElementById('decrypted');
+
+    // لو فيه بيانات في الرابط، نعرض صفحة فك القفل
+    if (location.hash.startsWith("#msg=")) {
+      createDiv.classList.add("hidden");
+      unlockDiv.classList.remove("hidden");
+    }
+
+    async function encryptMessage(message, password) {
+      const enc = new TextEncoder();
+      const keyMaterial = await crypto.subtle.importKey(
+        "raw",
+        enc.encode(password),
+        { name: "PBKDF2" },
+        false,
+        ["deriveKey"]
+      );
+      const salt = crypto.getRandomValues(new Uint8Array(16));
+      const key = await crypto.subtle.deriveKey(
+        {
+          name: "PBKDF2",
+          salt,
+          iterations: 100000,
+          hash: "SHA-256",
+        },
+        keyMaterial,
+        { name: "AES-GCM", length: 256 },
+        false,
+        ["encrypt", "decrypt"]
+      );
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const ciphertext = await crypto.subtle.encrypt(
+        { name: "AES-GCM", iv },
+        key,
+        enc.encode(message)
+      );
+      const combined = new Uint8Array([...salt, ...iv, ...new Uint8Array(ciphertext)]);
+      return btoa(String.fromCharCode(...combined));
+    }
+
+    async function decryptMessage(base64, password) {
+      const data = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+      const salt = data.slice(0, 16);
+      const iv = data.slice(16, 28);
+      const ciphertext = data.slice(28);
+      const enc = new TextEncoder();
+      const keyMaterial = await crypto.subtle.importKey(
+        "raw",
+        enc.encode(password),
+        { name: "PBKDF2" },
+        false,
+        ["deriveKey"]
+      );
+      const key = await crypto.subtle.deriveKey(
+        {
+          name: "PBKDF2",
+          salt,
+          iterations: 100000,
+          hash: "SHA-256",
+        },
+        keyMaterial,
+        { name: "AES-GCM", length: 256 },
+        false,
+        ["encrypt", "decrypt"]
+      );
+      try {
+        const decrypted = await crypto.subtle.decrypt(
+          { name: "AES-GCM", iv },
+          key,
+          ciphertext
+        );
+        return new TextDecoder().decode(decrypted);
+      } catch (e) {
+        return null;
+      }
+    }
+
+    async function createLink() {
+      const message = document.getElementById("message").value;
+      const password = document.getElementById("password").value;
+      if (!message || !password) return alert("اكتب الرسالة وكلمة السر!");
+      const encrypted = await encryptMessage(message, password);
+      const url = location.origin + location.pathname + "#msg=" + encrypted;
+      linkP.innerHTML = `<b>انسخ الرابط وابعته:</b><br><a href="${url}">${url}</a>`;
+    }
+
+    async function unlockMessage() {
+      const pass = document.getElementById("unlockPass").value;
+      const base64 = location.hash.slice(5);
+      const decrypted = await decryptMessage(base64, pass);
+      if (!decrypted) return alert("❌ كلمة السر غلط!");
+      decryptedP.textContent = decrypted;
+    }
+  </script>
+</body>
+</html>
